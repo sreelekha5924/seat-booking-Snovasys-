@@ -24,7 +24,6 @@ function getUser(req){
 }
 function releaseExpired(){ db.prepare('DELETE FROM holds WHERE expiresAt < ?').run(Date.now()); }
 setInterval(releaseExpired, 10000);
-
 app.post('/api/auth/register',(req,res)=>{
   const {name,email,password}=req.body; if(!email||!password) return res.json({ok:false,error:'Email & Password required'});
   try{ db.prepare('INSERT INTO users(name,email,password) VALUES(?,?,?)').run(name,email,hash(password)); res.json({ok:true,token:makeToken(email),message:'Registered'}); }
@@ -35,7 +34,6 @@ app.post('/api/auth/login',(req,res)=>{
   if(!u) return res.json({ok:false,error:'Wrong Email or Password'});
   res.json({ok:true,token:makeToken(req.body.email),message:'Logged in'});
 });
-// CREATE EVENT - Organiser
 app.post('/api/events',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   const {name,capacity}=req.body;
@@ -45,13 +43,11 @@ app.post('/api/events',(req,res)=>{
   res.json({ok:true,id,message:'Event Created: '+name});
 });
 app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
-// MY BOOKINGS PAGE - API
 app.get('/api/my',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   releaseExpired();
   res.json({ok:true,holds:db.prepare('SELECT * FROM holds WHERE userEmail=?').all(u.email),bookings:db.prepare('SELECT * FROM bookings WHERE userEmail=?').all(u.email)});
 });
-// HOLD 1 to N seats - TRANSACTION - G1
 const holdTx=db.transaction((eventId,seats,userEmail)=>{
   releaseExpired();
   const ev=db.prepare('SELECT * FROM events WHERE id=?').get(eventId); if(!ev) throw new Error('Event not found');
@@ -67,17 +63,14 @@ app.post('/api/hold',(req,res)=>{
   try{ holdTx(req.body.eventId,seats,u.email); res.json({ok:true,message:'Seats '+seats.join(',')+' on Hold for 2 min'}); }
   catch(e){ res.json({ok:false,error:e.message.includes('UNIQUE')?'Already on Hold by someone':e.message}); }
 });
-// CANCEL HOLD - G4 only own
 app.post('/api/hold/clear',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  const {eventId,seat,seats}=req.body;
-  let list=seats||(seat?[seat]:[]);
+  const {eventId,seat,seats}=req.body; let list=seats||(seat?[seat]:[]);
   if(list.length){ for(let s of list){ const h=db.prepare('SELECT * FROM holds WHERE eventId=? AND seat=?').get(eventId,s); if(h&&h.userEmail!==u.email) return res.status(403).json({ok:false,error:'Cannot clear other user hold - G4'}); db.prepare('DELETE FROM holds WHERE eventId=? AND seat=?').run(eventId,s); } }
   else db.prepare('DELETE FROM holds WHERE userEmail=?').run(u.email);
   res.json({ok:true,message:'Hold Cleared'});
 });
 app.post('/api/holds/clear-all',(req,res)=>{ const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'}); db.prepare('DELETE FROM holds WHERE userEmail=?').run(u.email); res.json({ok:true,message:'My Holds Cleared'}); });
-// CONFIRM - G1+G3+G4 - TRANSACTION + IDEMPOTENCY
 const bookTx=db.transaction((eventId,seats,userEmail)=>{
   releaseExpired();
   for(let s of seats){ if(db.prepare('SELECT 1 FROM bookings WHERE eventId=? AND seat=?').get(eventId,s)) throw new Error('Seat '+s+' Already Booked'); }
@@ -94,7 +87,6 @@ app.post('/api/book',(req,res)=>{
   try{ bookTx(req.body.eventId,seats,u.email); const r={ok:true,message:'Booked Seats '+seats.join(',')}; db.prepare('INSERT INTO idempotency(id,userEmail,result,createdAt) VALUES(?,?,?,?)').run(key,u.email,JSON.stringify(r),Date.now()); res.json(r); }
   catch(e){ res.json({ok:false,error:e.message.includes('UNIQUE')?'Already Booked':e.message}); }
 });
-// CANCEL BOOKING - G4 only own
 app.post('/api/book/clear',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   const {eventId,seat,seats}=req.body; let list=seats||(seat?[seat]:[]);
