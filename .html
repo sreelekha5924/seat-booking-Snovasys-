@@ -1,0 +1,39 @@
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Create Event</title>
+<style>body{font-family:Arial;padding:20px;max-width:400px;margin:auto}input,button{width:100%;padding:14px;margin:8px 0;font-size:18px}button{background:#111;color:#fff;border:none;border-radius:10px}</style></head>
+<body>
+<h2>Create Event</h2>
+<p id="status" style="color:blue;font-weight:bold">Ready - Type and Tap</p>
+<input id="evName" placeholder="Event Name - ex: Movie">
+<input id="evCap" type="number" placeholder="Capacity - ex: 81">
+<input id="evDate" type="date">
+<button id="createBtn" type="button">CREATE EVENT - TAP HERE</button>
+<p id="evMsg" style="color:green;font-weight:bold;font-size:18px"></p>
+<p><a href="/">Back to Main App</a></p>
+<script>
+document.getElementById('createBtn').addEventListener('click', async function(){
+  var msg = document.getElementById('evMsg');
+  var st = document.getElementById('status');
+  msg.innerText = 'BUTTON CLICKED - WORKING...';
+  st.innerText = 'Button Works - Sending...';
+  var nm = document.getElementById('evName').value.trim();
+  var cp = document.getElementById('evCap').value;
+  var dt = document.getElementById('evDate').value;
+  if(!nm){ msg.innerText='Type Event Name first'; return; }
+  if(!cp){ msg.innerText='Type Capacity first'; return; }
+  msg.innerText = 'Creating '+nm+' - '+cp+' seats... Please wait...';
+  try{
+    var res = await fetch('/api/events', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({name:nm, capacity:Number(cp), date:dt, createdBy:'organiser'})
+    });
+    var text = await res.text();
+    msg.innerText = text;
+    alert(text);
+  }catch(e){
+    msg.innerText = 'FAILED: '+e.message;
+    alert('FAILED: '+e.message);
+  }
+});
+</script>
+</body></html>
