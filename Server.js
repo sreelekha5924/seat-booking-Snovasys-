@@ -1,97 +1,108 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
 const crypto = require('crypto');
+const Database = require('better-sqlite3');
 const app = express();
 app.use(express.json());
 app.use(express.static(__dirname));
-
-const DB_FILE = path.join(__dirname, 'db.json');
-let db = { users: [], events: [], bookings: [], holds: {} };
-if (fs.existsSync(DB_FILE)) { try { db = JSON.parse(fs.readFileSync(DB_FILE)); } catch(e){} }
-
-if(!db.events.find(e=>e.name==='Bahu')){
-  db.events.push({id:'bahu-1', name:'Bahu', capacity:40, createdBy:'system'});
-}
-function save(){ fs.writeFileSync(DB_FILE, JSON.stringify(db)); }
-save();
-
+const db = new Database('app.db');
+db.pragma('journal_mode = WAL');
+db.pragma('busy_timeout = 5000');
+db.exec(`
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE, password TEXT);
+CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, name TEXT, capacity INTEGER, createdBy TEXT);
+CREATE TABLE IF NOT EXISTS holds(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, expiresAt INTEGER, UNIQUE(eventId, seat));
+CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, createdAt TEXT, UNIQUE(eventId, seat));
+CREATE TABLE IF NOT EXISTS idempotency(id TEXT PRIMARY KEY, userEmail TEXT, result TEXT, createdAt INTEGER);
+INSERT OR IGNORE INTO events(id,name,capacity,createdBy) VALUES('bahu-1','Bahu',40,'system');
+`);
 function hash(p){ return crypto.createHash('sha256').update(p).digest('hex'); }
-function makeToken(email){ return Buffer.from(email + ':' + Date.now()).toString('base64'); }
+function makeToken(email){ return Buffer.from(email+':'+Date.now()).toString('base64'); }
 function getUser(req){
-  const t = (req.headers.authorization || '').replace('Bearer ','');
-  if(!t) return null;
-  try{ const email = Buffer.from(t,'base64').toString().split(':')[0]; return db.users.find(u=>u.email===email); }catch(e){ return null; }
+  const t=(req.headers.authorization||'').replace('Bearer ',''); if(!t) return null;
+  try{ const email=Buffer.from(t,'base64').toString().split(':')[0]; return db.prepare('SELECT * FROM users WHERE email=?').get(email); }catch(e){ return null; }
 }
-function clearExpired(){
-  const now = Date.now(); let changed=false;
-  for(let k in db.holds){ if(db.holds[k].expiresAt < now){ delete db.holds[k]; changed=true; } }
-  if(changed) save();
-}
-setInterval(clearExpired, 30000);
+function releaseExpired(){ db.prepare('DELETE FROM holds WHERE expiresAt < ?').run(Date.now()); }
+setInterval(releaseExpired, 10000);
 
-app.post('/api/auth/register', (req,res)=>{
-  const {name,email,password} = req.body;
-  if(!email || !password) return res.json({ok:false,error:'Email & Password required'});
-  if(db.users.find(u=>u.email===email)) return res.json({ok:false,error:'User already exists, please Login'});
-  db.users.push({name,email,password:hash(password),role:'admin'});
-  save(); return res.json({ok:true,token:makeToken(email),message:'Registered'});
+app.post('/api/auth/register',(req,res)=>{
+  const {name,email,password}=req.body; if(!email||!password) return res.json({ok:false,error:'Email & Password required'});
+  try{ db.prepare('INSERT INTO users(name,email,password) VALUES(?,?,?)').run(name,email,hash(password)); res.json({ok:true,token:makeToken(email),message:'Registered'}); }
+  catch(e){ res.json({ok:false,error:'User exists, please Login'}); }
 });
-app.post('/api/auth/login', (req,res)=>{
-  const {email,password} = req.body;
-  const u = db.users.find(x=>x.email===email && x.password===hash(password));
+app.post('/api/auth/login',(req,res)=>{
+  const u=db.prepare('SELECT * FROM users WHERE email=? AND password=?').get(req.body.email,hash(req.body.password||''));
   if(!u) return res.json({ok:false,error:'Wrong Email or Password'});
-  return res.json({ok:true,token:makeToken(email),message:'Logged in'});
+  res.json({ok:true,token:makeToken(req.body.email),message:'Logged in'});
 });
-app.get('/api/events', (req,res)=>{ clearExpired(); res.json({ok:true,events:db.events,holds:db.holds,bookings:db.bookings}); });
-app.post('/api/hold', (req,res)=>{
+// CREATE EVENT - Organiser
+app.post('/api/events',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  clearExpired();
-  const {eventId,seat} = req.body;
-  const key=eventId+'_'+seat;
-  if(db.bookings.find(b=>b.eventId===eventId && b.seat==seat)) return res.json({ok:false,error:'Already Booked'});
-  if(db.holds[key]) return res.json({ok:false,error:'Already on Hold by someone'});
-  db.holds[key]={user:u.email,expiresAt:Date.now()+5*60*1000};
-  save(); res.json({ok:true,message:'Seat '+seat+' on Hold for 5 min'});
+  const {name,capacity}=req.body;
+  if(!name||!capacity||capacity<=0||capacity>500) return res.json({ok:false,error:'Valid name & capacity 1-500 required'});
+  const id='ev-'+Date.now();
+  db.prepare('INSERT INTO events(id,name,capacity,createdBy) VALUES(?,?,?,?)').run(id,name,Number(capacity),u.email);
+  res.json({ok:true,id,message:'Event Created: '+name});
 });
-app.post('/api/hold/clear', (req,res)=>{
+app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
+// MY BOOKINGS PAGE - API
+app.get('/api/my',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  const {eventId,seat} = req.body;
-  if(eventId && seat){ delete db.holds[eventId+'_'+seat]; }
-  else { for(let k in db.holds){ if(db.holds[k].user===u.email) delete db.holds[k]; } }
-  save(); res.json({ok:true,message:'Hold Cleared'});
+  releaseExpired();
+  res.json({ok:true,holds:db.prepare('SELECT * FROM holds WHERE userEmail=?').all(u.email),bookings:db.prepare('SELECT * FROM bookings WHERE userEmail=?').all(u.email)});
 });
-app.post('/api/holds/clear-all', (req,res)=>{
-  db.holds={}; save(); res.json({ok:true,message:'All Holds Cleared'});
+// HOLD 1 to N seats - TRANSACTION - G1
+const holdTx=db.transaction((eventId,seats,userEmail)=>{
+  releaseExpired();
+  const ev=db.prepare('SELECT * FROM events WHERE id=?').get(eventId); if(!ev) throw new Error('Event not found');
+  if(!seats.length||seats.length>10) throw new Error('Select 1 to 10 seats');
+  for(let s of seats){ if(s<1||s>ev.capacity) throw new Error('Seat '+s+' out of range 1-'+ev.capacity); }
+  for(let s of seats){ if(db.prepare('SELECT 1 FROM bookings WHERE eventId=? AND seat=?').get(eventId,s)) throw new Error('Seat '+s+' Already Booked'); }
+  for(let s of seats){ db.prepare('INSERT INTO holds(eventId,seat,userEmail,expiresAt) VALUES(?,?,?,?)').run(eventId,s,userEmail,Date.now()+2*60*1000); }
 });
-app.post('/api/book', (req,res)=>{
+app.post('/api/hold',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  const {eventId,seat} = req.body;
-  const key=eventId+'_'+seat;
-  if(db.bookings.find(b=>b.eventId===eventId && b.seat==seat)) return res.json({ok:false,error:'Already Booked'});
-  if(db.holds[key] && db.holds[key].user!==u.email) return res.json({ok:false,error:'On Hold by other user'});
-  delete db.holds[key];
-  db.bookings.push({eventId,seat,user:u.email,at:new Date().toISOString()});
-  save(); res.json({ok:true,message:'Booked Seat '+seat});
+  let seats=req.body.seats || (req.body.seat?[req.body.seat]:[]);
+  seats=[...new Set(seats.map(Number))];
+  try{ holdTx(req.body.eventId,seats,u.email); res.json({ok:true,message:'Seats '+seats.join(',')+' on Hold for 2 min'}); }
+  catch(e){ res.json({ok:false,error:e.message.includes('UNIQUE')?'Already on Hold by someone':e.message}); }
 });
-// NEW - CLEAR BOOKING - Cancel one booked seat
-app.post('/api/book/clear', (req,res)=>{
+// CANCEL HOLD - G4 only own
+app.post('/api/hold/clear',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  const {eventId,seat} = req.body;
-  if(eventId && seat){
-    const idx = db.bookings.findIndex(b=>b.eventId===eventId && b.seat==seat);
-    if(idx===-1) return res.json({ok:false,error:'Seat '+seat+' is not Booked'});
-    db.bookings.splice(idx,1);
-  } else {
-    // Clear my bookings only
-    db.bookings = db.bookings.filter(b=>b.user!==u.email);
-  }
-  save(); res.json({ok:true,message:'Booking Cleared - Seat '+ (seat||'')});
+  const {eventId,seat,seats}=req.body;
+  let list=seats||(seat?[seat]:[]);
+  if(list.length){ for(let s of list){ const h=db.prepare('SELECT * FROM holds WHERE eventId=? AND seat=?').get(eventId,s); if(h&&h.userEmail!==u.email) return res.status(403).json({ok:false,error:'Cannot clear other user hold - G4'}); db.prepare('DELETE FROM holds WHERE eventId=? AND seat=?').run(eventId,s); } }
+  else db.prepare('DELETE FROM holds WHERE userEmail=?').run(u.email);
+  res.json({ok:true,message:'Hold Cleared'});
 });
-// NEW - CLEAR ALL BOOKINGS
-app.post('/api/book/clear-all', (req,res)=>{
-  db.bookings=[]; save(); res.json({ok:true,message:'All Bookings Cleared'});
+app.post('/api/holds/clear-all',(req,res)=>{ const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'}); db.prepare('DELETE FROM holds WHERE userEmail=?').run(u.email); res.json({ok:true,message:'My Holds Cleared'}); });
+// CONFIRM - G1+G3+G4 - TRANSACTION + IDEMPOTENCY
+const bookTx=db.transaction((eventId,seats,userEmail)=>{
+  releaseExpired();
+  for(let s of seats){ if(db.prepare('SELECT 1 FROM bookings WHERE eventId=? AND seat=?').get(eventId,s)) throw new Error('Seat '+s+' Already Booked'); }
+  for(let s of seats){ const h=db.prepare('SELECT * FROM holds WHERE eventId=? AND seat=?').get(eventId,s); if(h&&h.userEmail!==userEmail) throw new Error('Seat '+s+' On Hold by other user'); }
+  for(let s of seats){ db.prepare('DELETE FROM holds WHERE eventId=? AND seat=?').run(eventId,s); db.prepare('INSERT INTO bookings(eventId,seat,userEmail,createdAt) VALUES(?,?,?,?)').run(eventId,s,userEmail,new Date().toISOString()); }
 });
-app.get('/', (req,res)=>res.sendFile(path.join(__dirname,'index.html')));
+app.post('/api/book',(req,res)=>{
+  const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
+  const key=req.headers['idempotency-key']||req.body.idempotencyKey;
+  if(!key) return res.status(400).json({ok:false,error:'Idempotency-Key required'});
+  const ex=db.prepare('SELECT * FROM idempotency WHERE id=? AND userEmail=?').get(key,u.email);
+  if(ex) return res.json(JSON.parse(ex.result));
+  let seats=req.body.seats||(req.body.seat?[req.body.seat]:[]); seats=[...new Set(seats.map(Number))];
+  try{ bookTx(req.body.eventId,seats,u.email); const r={ok:true,message:'Booked Seats '+seats.join(',')}; db.prepare('INSERT INTO idempotency(id,userEmail,result,createdAt) VALUES(?,?,?,?)').run(key,u.email,JSON.stringify(r),Date.now()); res.json(r); }
+  catch(e){ res.json({ok:false,error:e.message.includes('UNIQUE')?'Already Booked':e.message}); }
+});
+// CANCEL BOOKING - G4 only own
+app.post('/api/book/clear',(req,res)=>{
+  const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
+  const {eventId,seat,seats}=req.body; let list=seats||(seat?[seat]:[]);
+  if(list.length){ for(let s of list){ const b=db.prepare('SELECT * FROM bookings WHERE eventId=? AND seat=?').get(eventId,s); if(!b) return res.json({ok:false,error:'Seat '+s+' not Booked'}); if(b.userEmail!==u.email) return res.status(403).json({ok:false,error:'Cannot cancel other user booking - G4'}); db.prepare('DELETE FROM bookings WHERE eventId=? AND seat=?').run(eventId,s); } }
+  else db.prepare('DELETE FROM bookings WHERE userEmail=?').run(u.email);
+  res.json({ok:true,message:'Booking Cleared'});
+});
+app.post('/api/book/clear-all',(req,res)=>{ const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'}); db.prepare('DELETE FROM bookings WHERE userEmail=?').run(u.email); res.json({ok:true,message:'My Bookings Cleared'}); });
+app.get('/',(req,res)=>res.sendFile(path.join(__dirname,'index.html')));
 const PORT=process.env.PORT||10000;
-app.listen(PORT, ()=>console.log('Live on '+PORT+' DB ready'));
+app.listen(PORT,()=>console.log('Live on '+PORT));
