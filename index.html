@@ -1,46 +1,35 @@
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Seat Booking - Bahu</title>
-<style>body{font-family:Arial;padding:15px;max-width:500px;margin:auto}input,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}.redbtn{background:#d00}</style></head>
-<body><h2>🎟️ Bahu - Seat Booking</h2>
+<style>body{font-family:Arial;padding:15px;max-width:520px;margin:auto}input,button,select{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}.sel{outline:3px solid blue}.redbtn{background:#d00}.box{border:1px solid #ddd;padding:10px;border-radius:10px;margin:10px 0}</style></head>
+<body><h2>🎟️ Seat Booking</h2>
 <input id="name" placeholder="Name"><input id="email" placeholder="Email" value="sreelekhasiri88@gmail.com"><input id="pass" type="password" placeholder="Password">
 <button onclick="auth('register')">Signup</button><button onclick="auth('login')">Login</button><p id="msg"></p><hr>
-<h3>Bahu - 40 Seats</h3>
-<div id="seats">Loading seats...</div>
+<div class="box"><h3>Create Event (Organiser)</h3><input id="evName" placeholder="Event Name - ex: Bahu Concert"><input id="evCap" type="number" placeholder="Capacity - ex: 40"><button onclick="createEvent()">Create Event</button></div>
+<div class="box"><h3>Browse Events</h3><select id="evSelect" onchange="showSeats()"></select><div id="seats">Loading...</div></div>
+<div class="box"><h3>My Bookings</h3><button onclick="loadMy()">Refresh My Bookings</button><div id="my"></div></div>
 <script>
-let token=localStorage.getItem('token')||'';
-let _selected=null;
-async function api(p,m,b){
-  let opt={method:m,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token}};
-  if(m!=='GET') opt.body=JSON.stringify(b||{});
-  const r=await fetch(p,opt); return r.json();
+let token=localStorage.getItem('token')||''; let _sel=new Set(); let _cur='bahu-1';
+async function api(p,m,b,headers={}){
+  let opt={method:m,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,...headers}};
+  if(m!=='GET') opt.body=JSON.stringify(b||{}); const r=await fetch(p,opt); return r.json();
 }
-async function auth(type){
-  try{
-    const d=await api('/api/auth/'+type,'POST',{name:document.getElementById('name').value,email:document.getElementById('email').value,password:document.getElementById('pass').value});
-    document.getElementById('msg').innerText=d.message||d.error;
-    if(d.ok){ token=d.token; localStorage.setItem('token',token); showSeats(); }
-  }catch(e){ alert('Auth Error: '+e.message); }
-}
+async function auth(type){ const d=await api('/api/auth/'+type,'POST',{name:document.getElementById('name').value,email:document.getElementById('email').value,password:document.getElementById('pass').value}); document.getElementById('msg').innerText=d.message||d.error; if(d.ok){token=d.token;localStorage.setItem('token',token);showSeats();loadMy();} }
+async function createEvent(){ const d=await api('/api/events','POST',{name:document.getElementById('evName').value,capacity:Number(document.getElementById('evCap').value)}); alert(d.message||d.error); showSeats(); }
 async function showSeats(){
-  try{
-    const d=await api('/api/events','GET');
-    if(!d.events){ document.getElementById('seats').innerHTML='Error loading: '+JSON.stringify(d); return; }
-    let ev=d.events.find(e=>e.name==='Bahu') || {id:'bahu-1',capacity:40};
-    let h=`<button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear All Holds</button><br><button class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button class="redbtn" onclick="clearAllBookings()">Clear All Bookings</button><br><br>`;
-    for(let i=1;i<=40;i++){
-      let key=ev.id+'_'+i; let cls='free';
-      if(d.bookings && d.bookings.find(b=>b.eventId==ev.id&&b.seat==i)) cls='booked';
-      else if(d.holds && d.holds[key]) cls='hold';
-      h+=`<span class="seat ${cls}" onclick="holdSeat(${i})">${i}</span>`;
-    }
-    h+=`<br><br><button onclick="bookSelected()">Confirm Booking - Seat ${_selected||''}</button><p>🟩 Free 🟧 Hold 🔴 Booked</p>`;
-    document.getElementById('seats').innerHTML=h;
-  }catch(e){ document.getElementById('seats').innerHTML='Seats Error: '+e.message; }
+  try{ const d=await api('/api/events','GET'); if(!d.events) return;
+    let sel=document.getElementById('evSelect'); let cur=sel.value||_cur; sel.innerHTML=d.events.map(e=>`<option value="${e.id}" ${e.id===cur?'selected':''}>${e.name} - ${e.capacity} Seats</option>`).join('');
+    _cur=sel.value||d.events[0].id; let ev=d.events.find(e=>e.id===_cur);
+    let h=`<p>Selected: ${_sel.size} seats - [${[..._sel].join(',')}] - TTL 2 min</p><button onclick="holdSelected()">Hold Selected (${_sel.size})</button> <button onclick="bookSelected()">Confirm Booking - Idempotent</button><br><button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear My Holds</button><br><button class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button class="redbtn" onclick="clearAllBookings()">Clear My Bookings</button><br><br>`;
+    for(let i=1;i<=ev.capacity;i++){ let key=ev.id+'_'+i; let cls='free'; if(d.bookings.find(b=>b.eventId==ev.id&&b.seat==i)) cls='booked'; else if(d.holds.find(h=>h.eventId==ev.id&&h.seat==i)) cls='hold'; let s=_sel.has(i)?' sel':''; h+=`<span class="seat ${cls}${s}" onclick="toggleSeat(${i})">${i}</span>`; }
+    h+=`<br><p>🟩 Free 🟧 Hold (2 min) 🔴 Booked | Blue border = Selected</p>`; document.getElementById('seats').innerHTML=h;
+  }catch(e){ document.getElementById('seats').innerHTML='Error: '+e.message; }
 }
-async function holdSeat(seat){ _selected=seat; const d=await api('/api/hold','POST',{eventId:'bahu-1',seat}); alert(d.message||d.error); showSeats(); }
-async function bookSelected(){ if(!_selected) return alert('First click a seat'); const d=await api('/api/book','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
-async function clearMyHold(){ const d=await api('/api/hold/clear','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
-async function clearAll(){ const d=await api('/api/holds/clear-all','POST',{}); alert(d.message); showSeats(); }
-async function clearMyBooking(){ if(!_selected) return alert('First click the Booked seat you want to clear'); const d=await api('/api/book/clear','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
-async function clearAllBookings(){ if(!confirm('Clear ALL bookings?')) return; const d=await api('/api/book/clear-all','POST',{}); alert(d.message); showSeats(); }
-showSeats();
+function toggleSeat(i){ if(_sel.has(i)) _sel.delete(i); else _sel.add(i); showSeats(); }
+async function holdSelected(){ if(!_sel.size) return alert('Select 1 to 10 seats first'); const d=await api('/api/hold','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
+async function bookSelected(){ if(!_sel.size) return alert('Select seats first'); const key='book-'+_cur+'-'+[..._sel].sort().join('-')+'-'+Date.now(); const r=await fetch('/api/book',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'Idempotency-Key':key},body:JSON.stringify({eventId:_cur,seats:[..._sel]})}); const d=await r.json(); alert(d.message||d.error); showSeats(); loadMy(); }
+async function clearMyHold(){ const d=await api('/api/hold/clear','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
+async function clearAll(){ const d=await api('/api/holds/clear-all','POST',{}); alert(d.message); showSeats(); loadMy(); }
+async function clearMyBooking(){ const d=await api('/api/book/clear','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
+async function clearAllBookings(){ if(!confirm('Clear MY bookings only?')) return; const d=await api('/api/book/clear-all','POST',{}); alert(d.message); showSeats(); loadMy(); }
+async function loadMy(){ try{ const d=await api('/api/my','GET'); if(!d.ok){document.getElementById('my').innerHTML='Login to see My Bookings';return;} let h='<b>My Holds:</b><br>'+(d.holds.length?d.holds.map(x=>'Event '+x.eventId+' Seat '+x.seat+' - Expires in '+Math.max(0,Math.ceil((x.expiresAt-Date.now())/1000))+'s').join('<br>'):'None')+'<br><br><b>My Bookings:</b><br>'+(d.bookings.length?d.bookings.map(x=>'Event '+x.eventId+' Seat '+x.seat).join('<br>'):'None'); document.getElementById('my').innerHTML=h; }catch(e){} }
+showSeats(); loadMy(); setInterval(()=>{showSeats();loadMy();},15000);
 </script></body></html>
