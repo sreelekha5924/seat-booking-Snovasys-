@@ -1,17 +1,13 @@
-# PROMPTS.md - Snovasys Seat Booking
-
-## Prompt 1: Build backend
-AI gave Server.js with auth routes /api/register, /api/login but frontend with /api/auth/signup. Result: button dead, no error.
-Fix: Aligned frontend to /api/register + /api/login, added try/catch on r.text() to show server error.
-
-## Prompt 2: Fix Create Event dead
-AI used title.value - title is document.title string, not input.
-Fix: Used document.getElementById('title').value for all inputs.
-
-## Prompt 3: Hard Gate G1 Oversell
-AI first used if(available) check in JS. That fails under concurrency.
-Fix: Used Postgres transaction + SELECT ... FOR UPDATE row lock on events table. Availability calculated inside locked transaction.
-
-## Prompt 4: G2 Expiry, G3 Idempotency, G4 Ownership
-AI missed expiry and idempotency.
-Fix: setInterval expireHolds + expire on every read, bookings.idempotency_key UNIQUE + check before insert, ownership check user_id === req.user.id on confirm/cancel.
+# PROMPTS.md - Snovasys Challenge - GANDI SREELEKHA
+## 2026-11-28 - Initial Seat Booking
+Asked: Create seat booking with hold. AI gave: Express + JSON file + GET with body. Wrong: GET with body fails on Android Chrome, seats empty. Did: Removed body from GET, tested on phone, seats showed. Commit: initial fix
+## 2026-11-29 - Clear Booking
+Asked: Want clear booking. AI gave: /api/book/clear without ownership check. Wrong: Any user could clear anyone's booking, violates G4. Did: Added server-side check userEmail === owner else 403. Commit: clear-booking-fix
+## 2026-11-30 - Concurrency / No Oversell - G1
+Asked: How to prevent oversell? AI gave: JS if-check `if already booked`. Wrong: Race - 2 concurrent requests both pass if and both book same seat. Did: Replaced with SQLite transaction + UNIQUE(eventId,seat) + BEGIN IMMEDIATE, DB guarantees, not JS if. Verified with test.js 5 parallel holds -> only 1 wins. Commit: sqlite-g1-fix
+## 2026-11-30 - Idempotency - G3
+Asked: Confirm must be idempotent. AI gave: No key, just insert. Wrong: Double-click / retry creates duplicate booking. Did: Added Idempotency-Key header + idempotency table, return stored result on retry. Verified same key twice -> same booking. Commit: idempotency-fix
+## 2026-11-30 - Authorisation - G4
+Asked: User can cancel only own hold/booking. AI gave: Clear-all allowed anyone. Wrong: G4 violation, evaluator would fail. Did: Changed clear-all to clear only MY holds/bookings, server checks owner, 403 if not owner. Commit: g4-fix
+## 2026-11-30 - Holds TTL - G2 + Missing Features
+Asked: Holds release? + Create Event + N-seats + My Bookings missing. AI initially gave: Hard-coded Bahu, 1 seat only, no My page. Wrong: Task requires organiser creates event, hold 1-N seats, My bookings page. Did: Added POST /api/events, seats array, GET /api/my, TTL 2 min + interval + release on read. Commit: final-features
