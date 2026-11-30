@@ -5,6 +5,7 @@ const Database = require('better-sqlite3');
 const app = express();
 app.use(express.json());
 app.use(express.static(__dirname));
+app.get('/create', (req,res)=>res.sendFile(path.join(__dirname,'create.html')));
 const db = new Database('app.db');
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
@@ -36,13 +37,13 @@ app.post('/api/auth/login',(req,res)=>{
 });
 app.post('/api/events',(req,res)=>{
   const u=getUser(req);
-  if(!u) return res.json({ok:false,error:'Login first to Create Event - Organiser must login'});
+  const creator = u ? u.email : (req.body.createdBy || 'organiser');
   const {name,capacity,date}=req.body;
   if(!name||!name.trim()) return res.json({ok:false,error:'Event Name required'});
   if(!capacity||capacity<=0) return res.json({ok:false,error:'Capacity required - Fixed number of seats'});
   const id='ev-'+Date.now();
-  db.prepare('INSERT INTO events(id,name,capacity,date,createdBy,createdAt) VALUES(?,?,?,?,?,?)').run(id,name.trim(),Number(capacity),date||'',u.email,new Date().toISOString());
-  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats'+(date?' - '+date:'')+' by '+u.email});
+  db.prepare('INSERT INTO events(id,name,capacity,date,createdBy,createdAt) VALUES(?,?,?,?,?,?)').run(id,name.trim(),Number(capacity),date||'',creator,new Date().toISOString());
+  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats'+(date?' - '+date:'')+' by '+creator});
 });
 app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events ORDER BY createdAt DESC').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
 app.get('/api/my',(req,res)=>{
