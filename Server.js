@@ -10,7 +10,6 @@ const DB_FILE = path.join(__dirname, 'db.json');
 let db = { users: [], events: [], bookings: [], holds: {} };
 if (fs.existsSync(DB_FILE)) { try { db = JSON.parse(fs.readFileSync(DB_FILE)); } catch(e){} }
 
-// Auto-create Bahu event - No Create Event needed
 if(!db.events.find(e=>e.name==='Bahu')){
   db.events.push({id:'bahu-1', name:'Bahu', capacity:40, createdBy:'system'});
 }
@@ -74,6 +73,24 @@ app.post('/api/book', (req,res)=>{
   delete db.holds[key];
   db.bookings.push({eventId,seat,user:u.email,at:new Date().toISOString()});
   save(); res.json({ok:true,message:'Booked Seat '+seat});
+});
+// NEW - CLEAR BOOKING - Cancel one booked seat
+app.post('/api/book/clear', (req,res)=>{
+  const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
+  const {eventId,seat} = req.body;
+  if(eventId && seat){
+    const idx = db.bookings.findIndex(b=>b.eventId===eventId && b.seat==seat);
+    if(idx===-1) return res.json({ok:false,error:'Seat '+seat+' is not Booked'});
+    db.bookings.splice(idx,1);
+  } else {
+    // Clear my bookings only
+    db.bookings = db.bookings.filter(b=>b.user!==u.email);
+  }
+  save(); res.json({ok:true,message:'Booking Cleared - Seat '+ (seat||'')});
+});
+// NEW - CLEAR ALL BOOKINGS
+app.post('/api/book/clear-all', (req,res)=>{
+  db.bookings=[]; save(); res.json({ok:true,message:'All Bookings Cleared'});
 });
 app.get('/', (req,res)=>res.sendFile(path.join(__dirname,'index.html')));
 const PORT=process.env.PORT||10000;
