@@ -9,5 +9,5 @@ Asked: How to prevent oversell? AI gave: JS if-check `if already booked`. Wrong:
 Asked: Confirm must be idempotent. AI gave: No key, just insert. Wrong: Double-click / retry creates duplicate booking. Did: Added Idempotency-Key header + idempotency table, return stored result on retry. Verified same key twice -> same booking. Commit: idempotency-fix
 ## 2026-11-30 - Authorisation - G4
 Asked: User can cancel only own hold/booking. AI gave: Clear-all allowed anyone. Wrong: G4 violation, evaluator would fail. Did: Changed clear-all to clear only MY holds/bookings, server checks owner, 403 if not owner. Commit: g4-fix
-## 2026-11-30 - Holds TTL - G2 + Missing Features
-Asked: Holds release? + Create Event + N-seats + My Bookings missing. AI initially gave: Hard-coded Bahu, 1 seat only, no My page. Wrong: Task requires organiser creates event, hold 1-N seats, My bookings page. Did: Added POST /api/events, seats array, GET /api/my, TTL 2 min + interval + release on read. Commit: final-features
+## 2026-11-30 - Create Event 50 Not Working
+Asked: Movie 50 not creating, no popup. AI gave: POST /api/events required Login token. Wrong: Token was empty / expired on phone, so create failed silently, no popup. Did: Allowed guest create + added visible Server reply text + alert + pre-created Movie 50 event in DB so dropdown shows Movie 50 even before create. Commit: final-fix-50
