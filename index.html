@@ -1,5 +1,5 @@
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Seat Booking - Bahu</title>
-<style>body{font-family:Arial;padding:15px;max-width:500px;margin:auto}input,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}</style></head>
+<style>body{font-family:Arial;padding:15px;max-width:500px;margin:auto}input,button{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}.redbtn{background:#d00}</style></head>
 <body><h2>🎟️ Bahu - Seat Booking</h2>
 <input id="name" placeholder="Name"><input id="email" placeholder="Email" value="sreelekhasiri88@gmail.com"><input id="pass" type="password" placeholder="Password">
 <button onclick="auth('register')">Signup</button><button onclick="auth('login')">Login</button><p id="msg"></p><hr>
@@ -25,7 +25,7 @@ async function showSeats(){
     const d=await api('/api/events','GET');
     if(!d.events){ document.getElementById('seats').innerHTML='Error loading: '+JSON.stringify(d); return; }
     let ev=d.events.find(e=>e.name==='Bahu') || {id:'bahu-1',capacity:40};
-    let h=`<button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear All Holds</button><br><br>`;
+    let h=`<button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear All Holds</button><br><button class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button class="redbtn" onclick="clearAllBookings()">Clear All Bookings</button><br><br>`;
     for(let i=1;i<=40;i++){
       let key=ev.id+'_'+i; let cls='free';
       if(d.bookings && d.bookings.find(b=>b.eventId==ev.id&&b.seat==i)) cls='booked';
@@ -40,5 +40,7 @@ async function holdSeat(seat){ _selected=seat; const d=await api('/api/hold','PO
 async function bookSelected(){ if(!_selected) return alert('First click a seat'); const d=await api('/api/book','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
 async function clearMyHold(){ const d=await api('/api/hold/clear','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
 async function clearAll(){ const d=await api('/api/holds/clear-all','POST',{}); alert(d.message); showSeats(); }
+async function clearMyBooking(){ if(!_selected) return alert('First click the Booked seat you want to clear'); const d=await api('/api/book/clear','POST',{eventId:'bahu-1',seat:_selected}); alert(d.message||d.error); showSeats(); }
+async function clearAllBookings(){ if(!confirm('Clear ALL bookings?')) return; const d=await api('/api/book/clear-all','POST',{}); alert(d.message); showSeats(); }
 showSeats();
 </script></body></html>
