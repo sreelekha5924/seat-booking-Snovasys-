@@ -40,14 +40,11 @@ app.post('/api/events',(req,res)=>{
   const creator = u ? u.email : (req.body.createdBy || 'organiser');
   const {name,capacity,date}=req.body;
   if(!name||!name.trim()) return res.json({ok:false,error:'Event Name required'});
-  // FIX: 0 TO UNLIMITED - NO 50/60/100 LIMIT
-  // capacity can be 0 = Unlimited, 80, 500, 1000, 10000 - ALL allowed
-  // Old bug: if(!capacity||capacity<=0) blocked 0 and confused 80
   if(capacity===undefined||capacity===null||capacity==='') return res.json({ok:false,error:'Capacity required - Type 0 for Unlimited or 80'});
   let cap = Number(capacity);
   if(isNaN(cap) || cap < 0) return res.json({ok:false,error:'Capacity must be 0 to Unlimited'});
   let isUnlimited = (cap === 0);
-  if(isUnlimited) cap = 100000; // 0 = Unlimited, store as 100000 internally
+  if(isUnlimited) cap = 100000;
   const id='ev-'+Date.now();
   db.prepare('INSERT INTO events(id,name,capacity,date,createdBy,createdAt) VALUES(?,?,?,?,?,?)').run(id,name.trim(),cap,date||'',creator,new Date().toISOString());
   res.json({ok:true,id,unlimited:isUnlimited,message:'Event Created: '+name+' - '+(isUnlimited?'Unlimited Seats':cap+' Seats')+(date?' - '+date:'')+' by '+creator});
