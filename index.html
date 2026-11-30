@@ -9,19 +9,15 @@
 <h3>My Bookings</h3><button onclick="loadMine()">Refresh My Bookings</button><div id="mine"></div></div>
 <script>
 let token=localStorage.getItem('token')||''; if(token) showMain();
-async function api(p,m,b,extra={}){ const r=await fetch(p,{method:m,headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...extra},body:b?JSON.stringify(b):undefined}); const txt=await r.text(); try{ return JSON.parse(txt); }catch(e){ return {error:'Server error: '+r.status+' '+txt.slice(0,100)}; } }
-async function signup(){ const d=await api('/api/register','POST',{name:document.getElementById('email').value.split('@')[0],email:document.getElementById('email').value,password:document.getElementById('pass').value}); if(d.error) alert(d.error); else { alert('Signed up! Now Login'); } }
-async function login(){ const d=await api('/api/login','POST',{email:document.getElementById('email').value,password:document.getElementById('pass').value}); if(d.token){token=d.token;localStorage.setItem('token',token);showMain();} else alert(d.error||'Login failed'); }
-function logout(){ localStorage.removeItem('token'); token=''; location.reload(); }
-function showMain(){ document.getElementById('auth').style.display='none'; document.getElementById('main').style.display='block'; document.getElementById('who').innerText='Logged in'; loadEvents(); loadMine(); }
-async function createEvent(){ const t=document.getElementById('title').value; const c=parseInt(document.getElementById('cap').value); if(!t||!c) return alert('Enter title + capacity'); const d=await api('/api/events','POST',{title:t,capacity:c,date:new Date().toISOString()}); if(d.error) alert(d.error); else { alert('Event created!'); loadEvents(); } }
-async function loadEvents(){ const list=await api('/api/events','GET'); if(!Array.isArray(list)) return; document.getElementById('events').innerHTML=list.map(e=>`<div class="card"><b>${e.title}</b><br>Available: ${e.available} / ${e.capacity} | Held: ${e.held_seats} | Booked: ${e.booked_seats}<br><input id="s${e.id}" type="number" value="1" min="1"><button onclick="hold(${e.id})">Hold Seats (2 min)</button></div>`).join(''); }
-async function hold(id){ const seats=parseInt(document.getElementById('s'+id).value); const d=await api(`/api/events/${id}/hold`,'POST',{seats}); if(d.error) alert(d.error); else { alert('Hold created! Expires in 2 mins. Confirm now.'); loadMine(); loadEvents(); } }
-async function loadMine(){ const d=await api('/api/my-bookings','GET'); if(!d.holds) return; let h=`<h4>Holds</h4>`+d.holds.map(x=>`<div class="card">${x.title} - ${x.seats} seats - ${x.status} ${x.status==='active'?`<span class="timer">Expires: ${new Date(x.expires_at).toLocaleTimeString()}</span> <button onclick="confirmHold(${x.id})">Confirm</button> <button onclick="cancelHold(${x.id})">Cancel Hold</button>`:''}</div>`).join('');
-let b=`<h4>Bookings</h4>`+d.bookings.map(x=>`<div class="card">${x.title} - ${x.seats} seats - ${x.status} ${x.status==='confirmed'?`<button onclick="cancelBooking(${x.id})">Cancel Booking</button>`:''}</div>`).join(''); document.getElementById('mine').innerHTML=h+b; }
-async function confirmHold(id){ const key='key-'+id+'-'+Date.now(); const d=await api(`/api/holds/${id}/confirm`,'POST',{}, {'Idempotency-Key':key}); if(d.error) alert(d.error); else { alert('Booking confirmed! ID '+d.booking.id); loadEvents(); loadMine(); } }
-async function cancelHold(id){ await api(`/api/holds/${id}/cancel`,'POST',{}); loadMine(); loadEvents(); }
-async function cancelBooking(id){ await api(`/api/bookings/${id}/cancel`,'POST',{}); loadMine(); loadEvents(); }
-setInterval(()=>{ if(token) loadEvents(); },15000);
-</script></body></html>
-Index html
+async function createEvent(){ 
+  alert('Button clicked! Token:'+token.slice(0,10));
+  const t=document.getElementById('title').value; 
+  const c=parseInt(document.getElementById('cap').value); 
+  alert('Title:'+t+' Cap:'+c);
+  if(!t||!c) return alert('Enter title + capacity'); 
+  try{
+    const d=await api('/api/events','POST',{title:t,capacity:c,date:new Date().toISOString()}); 
+    alert('Server replied:'+JSON.stringify(d));
+    if(d.error) alert(d.error); else { alert('Event created!'); loadEvents(); } 
+  }catch(e){ alert('JS Error:'+e.message); }
+}
