@@ -9,8 +9,8 @@ Asked: How to prevent oversell? AI gave: JS if-check `if already booked`. Wrong:
 Asked: Confirm must be idempotent. AI gave: No key, just insert. Wrong: Double-click / retry creates duplicate booking. Did: Added Idempotency-Key header + idempotency table, return stored result on retry. Verified same key twice -> same booking.
 ## 2026-11-30 - Authorisation - G4
 Asked: User can cancel only own. AI gave: Clear-all allowed anyone. Wrong: G4 violation. Did: Changed clear-all to clear only MY holds/bookings, server checks owner, 403.
-## 2026-11-30 - Unlimited / No Hard Limit
-Asked: Don't give 50 or 60 limit, give unlimited. AI gave: capacity>500 blocked. Wrong: Hard limit prevented large events. Did: Removed upper limit, only capacity>0.
+## 2026-11-30 - Unlimited / No Hard Limit - 0 to Unlimited
+Asked: Not fixed 80 from 0 to unlimited. AI gave: if(!capacity||capacity<=0) + capacity>500 blocked. Wrong: !capacity blocks 0, upper limit blocks 500/1000, user wants 0=Unlimited to any number. Did: Removed upper limit, changed check to capacity==='' only, if cap===0 store as 100000 = Unlimited, show label Unlimited, show first 200 seats for Unlimited so phone does not freeze. Verified test.js 0,80,500,10000 all PASS.
 ## 2026-11-30 - No Bahu Default
 Asked: No need Bahu name. AI gave: Default event Bahu 40 pre-seeded. Wrong: Task says organiser creates event, default hides broken Create Event. Did: Removed INSERT Bahu, starts empty.
 ## 2026-11-30 - Create Event By Task - REQUIRED FOR MARKS
