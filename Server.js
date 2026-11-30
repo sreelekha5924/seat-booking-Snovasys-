@@ -9,8 +9,8 @@ const db = new Database('app.db');
 db.pragma('journal_mode = WAL');
 db.pragma('busy_timeout = 5000');
 db.exec(`
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE, password TEXT);
-CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, name TEXT, capacity INTEGER, createdBy TEXT);
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, email TEXT UNIQUE, password TEXT, role TEXT DEFAULT 'user');
+CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, name TEXT, capacity INTEGER, date TEXT, createdBy TEXT, createdAt TEXT);
 CREATE TABLE IF NOT EXISTS holds(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, expiresAt INTEGER, UNIQUE(eventId, seat));
 CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, createdAt TEXT, UNIQUE(eventId, seat));
 CREATE TABLE IF NOT EXISTS idempotency(id TEXT PRIMARY KEY, userEmail TEXT, result TEXT, createdAt INTEGER);
@@ -24,30 +24,31 @@ function getUser(req){
 function releaseExpired(){ db.prepare('DELETE FROM holds WHERE expiresAt < ?').run(Date.now()); }
 setInterval(releaseExpired, 10000);
 app.post('/api/auth/register',(req,res)=>{
-  const {name,email,password}=req.body;
+  const {name,email,password,role}=req.body;
   if(!email||!password) return res.json({ok:false,error:'Email & Password required'});
-  try{ db.prepare('INSERT INTO users(name,email,password) VALUES(?,?,?)').run(name,email,hash(password)); res.json({ok:true,token:makeToken(email),message:'Registered'}); }
+  try{ db.prepare('INSERT INTO users(name,email,password,role) VALUES(?,?,?,?)').run(name,email,hash(password),role||'user'); res.json({ok:true,token:makeToken(email),role:role||'user',message:'Registered as '+(role||'user')}); }
   catch(e){ res.json({ok:false,error:'User exists, please Login'}); }
 });
 app.post('/api/auth/login',(req,res)=>{
   const u=db.prepare('SELECT * FROM users WHERE email=? AND password=?').get(req.body.email,hash(req.body.password||''));
   if(!u) return res.json({ok:false,error:'Wrong Email or Password'});
-  res.json({ok:true,token:makeToken(req.body.email),message:'Logged in'});
+  res.json({ok:true,token:makeToken(req.body.email),role:u.role,message:'Logged in as '+u.role});
 });
 app.post('/api/events',(req,res)=>{
   const u=getUser(req);
-  const creator = u ? u.email : 'guest';
-  const {name,capacity}=req.body;
-  if(!name||!capacity||capacity<=0) return res.json({ok:false,error:'Valid name & capacity required - No Limit, Unlimited'});
+  if(!u) return res.json({ok:false,error:'Login first to Create Event - Organiser must login'});
+  const {name,capacity,date}=req.body;
+  if(!name||!name.trim()) return res.json({ok:false,error:'Event Name required'});
+  if(!capacity||capacity<=0) return res.json({ok:false,error:'Capacity required - Fixed number of seats'});
   const id='ev-'+Date.now();
-  db.prepare('INSERT INTO events(id,name,capacity,createdBy) VALUES(?,?,?,?)').run(id,name,Number(capacity),creator);
-  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats - Unlimited'});
+  db.prepare('INSERT INTO events(id,name,capacity,date,createdBy,createdAt) VALUES(?,?,?,?,?,?)').run(id,name.trim(),Number(capacity),date||'',u.email,new Date().toISOString());
+  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats'+(date?' - '+date:'')+' by '+u.email});
 });
-app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
+app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events ORDER BY createdAt DESC').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
 app.get('/api/my',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   releaseExpired();
-  res.json({ok:true,holds:db.prepare('SELECT * FROM holds WHERE userEmail=?').all(u.email),bookings:db.prepare('SELECT * FROM bookings WHERE userEmail=?').all(u.email)});
+  res.json({ok:true,holds:db.prepare('SELECT * FROM holds WHERE userEmail=?').all(u.email),bookings:db.prepare('SELECT * FROM bookings WHERE userEmail=?').all(u.email),myEvents:db.prepare('SELECT * FROM events WHERE createdBy=?').all(u.email)});
 });
 const holdTx=db.transaction((eventId,seats,userEmail)=>{
   releaseExpired();
@@ -75,13 +76,13 @@ app.post('/api/holds/clear-all',(req,res)=>{ const u=getUser(req); if(!u) return
 const bookTx=db.transaction((eventId,seats,userEmail)=>{
   releaseExpired();
   for(let s of seats){ if(db.prepare('SELECT 1 FROM bookings WHERE eventId=? AND seat=?').get(eventId,s)) throw new Error('Seat '+s+' Already Booked'); }
-  for(let s of seats){ const h=db.prepare('SELECT * FROM holds WHERE eventId=? AND seat=?').get(eventId,s); if(h&&h.userEmail!==userEmail) throw new Error('Seat '+s+' On Hold by other user'); }
+  for(let s of seats){ const h=db.prepare('SELECT * FROM holds WHERE eventId=? AND seat=?').get(eventId,s); if(h&&h.userEmail!==userEmail) throw new Error('Seat '+s+' On Hold by other user - G4'); }
   for(let s of seats){ db.prepare('DELETE FROM holds WHERE eventId=? AND seat=?').run(eventId,s); db.prepare('INSERT INTO bookings(eventId,seat,userEmail,createdAt) VALUES(?,?,?,?)').run(eventId,s,userEmail,new Date().toISOString()); }
 });
 app.post('/api/book',(req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   const key=req.headers['idempotency-key']||req.body.idempotencyKey;
-  if(!key) return res.status(400).json({ok:false,error:'Idempotency-Key required'});
+  if(!key) return res.status(400).json({ok:false,error:'Idempotency-Key required - G3'});
   const ex=db.prepare('SELECT * FROM idempotency WHERE id=? AND userEmail=?').get(key,u.email);
   if(ex) return res.json(JSON.parse(ex.result));
   let seats=req.body.seats||(req.body.seat?[req.body.seat]:[]); seats=[...new Set(seats.map(Number))];
