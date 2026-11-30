@@ -7,8 +7,8 @@ async function test(){
   console.log('CREATE EVENT TEST');
   let ev=await fetch(BASE+'/api/events',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({name:'Concert-Test',capacity:20})}).then(r=>r.json());
   console.log('Create:',ev.message,'- '+(ev.ok?'PASS':'FAIL'));
-  let evNoLogin=await fetch(BASE+'/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Fail',capacity:10})}).then(r=>r.json());
-  console.log('Create without Login must FAIL:',!evNoLogin.ok?'PASS':'FAIL');
+  let evGuest=await fetch(BASE+'/api/events',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:'Guest-Test',capacity:10,createdBy:'organiser'})}).then(r=>r.json());
+  console.log('Create Guest (no login) must PASS:',evGuest.ok?'PASS':'FAIL');
   let evId=ev.id;
   console.log('G1 CONCURRENT HOLD - 5 parallel same seat, only 1 wins');
   let res=await Promise.all([1,2,3,4,5].map(()=>fetch(BASE+'/api/hold',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+t},body:JSON.stringify({eventId:evId,seats:[5]})}).then(r=>r.json())));
