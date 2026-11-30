@@ -9,7 +9,14 @@ app.use(express.static(__dirname));
 const DB_FILE = path.join(__dirname, 'db.json');
 let db = { users: [], events: [], bookings: [], holds: {} };
 if (fs.existsSync(DB_FILE)) { try { db = JSON.parse(fs.readFileSync(DB_FILE)); } catch(e){} }
+
+// Auto-create Bahu event - No Create Event needed
+if(!db.events.find(e=>e.name==='Bahu')){
+  db.events.push({id:'bahu-1', name:'Bahu', capacity:40, createdBy:'system'});
+}
 function save(){ fs.writeFileSync(DB_FILE, JSON.stringify(db)); }
+save();
+
 function hash(p){ return crypto.createHash('sha256').update(p).digest('hex'); }
 function makeToken(email){ return Buffer.from(email + ':' + Date.now()).toString('base64'); }
 function getUser(req){
@@ -17,7 +24,6 @@ function getUser(req){
   if(!t) return null;
   try{ const email = Buffer.from(t,'base64').toString().split(':')[0]; return db.users.find(u=>u.email===email); }catch(e){ return null; }
 }
-// Clear expired holds - every 30 sec
 function clearExpired(){
   const now = Date.now(); let changed=false;
   for(let k in db.holds){ if(db.holds[k].expiresAt < now){ delete db.holds[k]; changed=true; } }
@@ -39,14 +45,6 @@ app.post('/api/auth/login', (req,res)=>{
   return res.json({ok:true,token:makeToken(email),message:'Logged in'});
 });
 app.get('/api/events', (req,res)=>{ clearExpired(); res.json({ok:true,events:db.events,holds:db.holds,bookings:db.bookings}); });
-app.post('/api/events', (req,res)=>{
-  const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
-  const {name,capacity} = req.body;
-  if(!name || !capacity) return res.json({ok:false,error:'Event name & Capacity required'});
-  const ev={id:Date.now().toString(),name,capacity:Number(capacity),createdBy:u.email};
-  db.events.push(ev); save(); res.json({ok:true,event:ev});
-});
-// HOLD seat - 5 min
 app.post('/api/hold', (req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   clearExpired();
@@ -57,17 +55,13 @@ app.post('/api/hold', (req,res)=>{
   db.holds[key]={user:u.email,expiresAt:Date.now()+5*60*1000};
   save(); res.json({ok:true,message:'Seat '+seat+' on Hold for 5 min'});
 });
-// CLEAR HOLD - manual
 app.post('/api/hold/clear', (req,res)=>{
   const u=getUser(req); if(!u) return res.json({ok:false,error:'Login first'});
   const {eventId,seat} = req.body;
   if(eventId && seat){ delete db.holds[eventId+'_'+seat]; }
-  else { // clear my holds only
-    for(let k in db.holds){ if(db.holds[k].user===u.email) delete db.holds[k]; }
-  }
+  else { for(let k in db.holds){ if(db.holds[k].user===u.email) delete db.holds[k]; } }
   save(); res.json({ok:true,message:'Hold Cleared'});
 });
-// CLEAR ALL HOLDS - Admin
 app.post('/api/holds/clear-all', (req,res)=>{
   db.holds={}; save(); res.json({ok:true,message:'All Holds Cleared'});
 });
