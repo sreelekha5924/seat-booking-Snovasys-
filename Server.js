@@ -14,8 +14,6 @@ CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, name TEXT, capacity INTEG
 CREATE TABLE IF NOT EXISTS holds(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, expiresAt INTEGER, UNIQUE(eventId, seat));
 CREATE TABLE IF NOT EXISTS bookings(id INTEGER PRIMARY KEY AUTOINCREMENT, eventId TEXT, seat INTEGER, userEmail TEXT, createdAt TEXT, UNIQUE(eventId, seat));
 CREATE TABLE IF NOT EXISTS idempotency(id TEXT PRIMARY KEY, userEmail TEXT, result TEXT, createdAt INTEGER);
-INSERT OR IGNORE INTO events(id,name,capacity,createdBy) VALUES('bahu-1','Bahu',40,'system');
-INSERT OR IGNORE INTO events(id,name,capacity,createdBy) VALUES('movie-50','Movie',50,'system');
 `);
 function hash(p){ return crypto.createHash('sha256').update(p).digest('hex'); }
 function makeToken(email){ return Buffer.from(email+':'+Date.now()).toString('base64'); }
@@ -25,7 +23,6 @@ function getUser(req){
 }
 function releaseExpired(){ db.prepare('DELETE FROM holds WHERE expiresAt < ?').run(Date.now()); }
 setInterval(releaseExpired, 10000);
-
 app.post('/api/auth/register',(req,res)=>{
   const {name,email,password}=req.body;
   if(!email||!password) return res.json({ok:false,error:'Email & Password required'});
@@ -37,16 +34,14 @@ app.post('/api/auth/login',(req,res)=>{
   if(!u) return res.json({ok:false,error:'Wrong Email or Password'});
   res.json({ok:true,token:makeToken(req.body.email),message:'Logged in'});
 });
-
-// CREATE EVENT - FIXED: Works even if token missing (guest) so Movie 50 always creates
 app.post('/api/events',(req,res)=>{
   const u=getUser(req);
   const creator = u ? u.email : 'guest';
   const {name,capacity}=req.body;
-  if(!name||!capacity||capacity<=0||capacity>500) return res.json({ok:false,error:'Valid name & capacity 1-500 required'});
+  if(!name||!capacity||capacity<=0) return res.json({ok:false,error:'Valid name & capacity required - No Limit, Unlimited'});
   const id='ev-'+Date.now();
   db.prepare('INSERT INTO events(id,name,capacity,createdBy) VALUES(?,?,?,?)').run(id,name,Number(capacity),creator);
-  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats'});
+  res.json({ok:true,id,message:'Event Created: '+name+' - '+capacity+' Seats - Unlimited'});
 });
 app.get('/api/events',(req,res)=>{ releaseExpired(); res.json({ok:true,events:db.prepare('SELECT * FROM events').all(),holds:db.prepare('SELECT * FROM holds').all(),bookings:db.prepare('SELECT * FROM bookings').all()}); });
 app.get('/api/my',(req,res)=>{
