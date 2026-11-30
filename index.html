@@ -1,13 +1,13 @@
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Seat Booking</title>
 <style>body{font-family:Arial;padding:15px;max-width:520px;margin:auto}input,button,select{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}.sel{outline:3px solid blue}.redbtn{background:#d00}.box{border:1px solid #ddd;padding:10px;border-radius:10px;margin:10px 0}</style></head>
-<body><h2>🎟️ Seat Booking</h2>
+<body><h2>🎟️ Seat Booking - Unlimited</h2>
 <input id="name" placeholder="Name"><input id="email" placeholder="Email" value="sreelekhasiri88@gmail.com"><input id="pass" type="password" placeholder="Password">
 <button onclick="auth('register')">Signup</button><button onclick="auth('login')">Login</button><p id="msg" style="color:blue;font-weight:bold"></p><hr>
-<div class="box"><h3>Create Event (Organiser)</h3><input id="evName" placeholder="Event Name - ex: Movie"><input id="evCap" type="number" placeholder="Capacity - ex: 50"><button onclick="createEvent()">Create Event</button><p id="evMsg" style="color:green;font-weight:bold"></p></div>
-<div class="box"><h3>Browse Events</h3><select id="evSelect" onchange="onEventChange()"></select><div id="seats">Loading...</div></div>
+<div class="box"><h3>Create Event - Unlimited Seats</h3><input id="evName" placeholder="Event Name - ex: Movie"><input id="evCap" type="number" placeholder="Capacity - Unlimited - Type any number ex: 1000"><button onclick="createEvent()">Create Event</button><p id="evMsg" style="color:green;font-weight:bold"></p></div>
+<div class="box"><h3>Browse Events</h3><select id="evSelect" onchange="onEventChange()"></select><div id="seats">No events yet - Create one above</div></div>
 <div class="box"><h3>My Bookings</h3><button onclick="loadMy()">Refresh My Bookings</button><div id="my"></div></div>
 <script>
-let token=localStorage.getItem('token')||''; let _sel=new Set(); let _cur='bahu-1';
+let token=localStorage.getItem('token')||''; let _sel=new Set(); let _cur='';
 async function api(p,m,b,headers={}){
   let opt={method:m,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,...headers}};
   if(m!=='GET') opt.body=JSON.stringify(b||{});
@@ -20,8 +20,8 @@ async function auth(type){
 async function createEvent(){
   let nm=document.getElementById('evName').value.trim();
   let cp=Number(document.getElementById('evCap').value);
-  if(!nm){ document.getElementById('evMsg').innerText='Type Event Name first - ex: Movie'; alert('Type Event Name first'); return; }
-  if(!cp||cp<=0){ document.getElementById('evMsg').innerText='Type Capacity first - ex: 50'; alert('Type Capacity first - ex: 50'); return; }
+  if(!nm){ document.getElementById('evMsg').innerText='Type Event Name first'; alert('Type Event Name first'); return; }
+  if(!cp||cp<=0){ document.getElementById('evMsg').innerText='Type Capacity - Unlimited, any number'; alert('Type Capacity - Unlimited'); return; }
   document.getElementById('evMsg').innerText='Creating: '+nm+' - '+cp+' seats... Please wait';
   try{
     let r=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({name:nm,capacity:cp})});
@@ -36,13 +36,13 @@ async function createEvent(){
 function onEventChange(){ _cur=document.getElementById('evSelect').value; _sel.clear(); showSeats(); }
 async function showSeats(){
   try{
-    const d=await api('/api/events','GET'); if(!d.events) return;
+    const d=await api('/api/events','GET'); if(!d.events || !d.events.length){ document.getElementById('seats').innerHTML='No events yet - Create one above. Type Name + Capacity -> Create Event'; document.getElementById('evSelect').innerHTML='<option value="">No Events - Create One</option>'; return; }
     let sel=document.getElementById('evSelect');
-    let keep=_cur;
+    let keep=_cur||d.events[d.events.length-1].id;
     sel.innerHTML=d.events.map(e=>`<option value="${e.id}" ${e.id===keep?'selected':''}>${e.name} - ${e.capacity} Seats</option>`).join('');
     _cur=sel.value||d.events[0].id;
     let ev=d.events.find(e=>e.id===_cur);
-    let h=`<p><b>Now Viewing: ${ev.name} - ${ev.capacity} Seats</b><br>Selected: ${_sel.size} seats - [${[..._sel].join(',')}] - TTL 2 min</p><button onclick="holdSelected()">Hold Selected (${_sel.size})</button> <button onclick="bookSelected()">Confirm Booking - Idempotent</button><br><button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear My Holds</button><br><button class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button class="redbtn" onclick="clearAllBookings()">Clear My Bookings</button><br><br>`;
+    let h=`<p><b>Now Viewing: ${ev.name} - ${ev.capacity} Seats - Unlimited</b><br>Selected: ${_sel.size} seats - [${[..._sel].join(',')}] - TTL 2 min</p><button onclick="holdSelected()">Hold Selected (${_sel.size})</button> <button onclick="bookSelected()">Confirm Booking - Idempotent</button><br><button onclick="clearMyHold()">Clear My Hold</button> <button onclick="clearAll()">Clear My Holds</button><br><button class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button class="redbtn" onclick="clearAllBookings()">Clear My Bookings</button><br><br>`;
     for(let i=1;i<=ev.capacity;i++){ let cls='free'; if(d.bookings.find(b=>b.eventId==ev.id&&b.seat==i)) cls='booked'; else if(d.holds.find(h=>h.eventId==ev.id&&h.seat==i)) cls='hold'; let s=_sel.has(i)?' sel':''; h+=`<span class="seat ${cls}${s}" onclick="toggleSeat(${i})">${i}</span>`; }
     h+=`<br><p>🟩 Free 🟧 Hold (2 min) 🔴 Booked | Blue border = Selected</p>`; document.getElementById('seats').innerHTML=h;
   }catch(e){ document.getElementById('seats').innerHTML='Error: '+e.message; }
