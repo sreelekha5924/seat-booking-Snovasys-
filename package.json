@@ -4,4 +4,4 @@
   "main": "server.js",
   "scripts": { "start": "node server.js", "test": "node test.js" },
   "dependencies": { "express": "^4.19.2", "better-sqlite3": "^11.8.1" }
-} 
+}
