@@ -1,61 +1,185 @@
-<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Seat Booking - Snovasys</title>
-<style>body{font-family:Arial;padding:15px;max-width:520px;margin:auto}input,button,select{width:100%;padding:12px;margin:6px 0;font-size:16px}button{background:#111;color:#fff;border:none;border-radius:8px}.seat{display:inline-block;width:45px;height:45px;line-height:45px;text-align:center;margin:4px;border:1px solid #999;border-radius:8px;cursor:pointer}.hold{background:orange}.booked{background:red;color:#fff}.free{background:#e8ffe8}.sel{outline:3px solid blue}.redbtn{background:#d00}.box{border:1px solid #ddd;padding:10px;border-radius:10px;margin:10px 0}</style></head>
-<body><h2>🎟️ Seat Booking - Snovasys</h2>
-<div class="box"><h3>1. Sign Up / Log In</h3>
-<input id="name" placeholder="Name"><input id="email" placeholder="Email" value="sreelekhasiri88@gmail.com"><input id="pass" type="password" placeholder="Password">
-<label><input type="checkbox" id="isOrg" style="width:auto" checked> I am Organiser</label><br>
-<button type="button" onclick="auth('register')">Signup</button><button type="button" onclick="auth('login')">Login</button><p id="msg" style="color:blue;font-weight:bold"></p></div>
-<div class="box"><h3>2. Create Event - Organiser - REQUIRED FOR MARKS</h3>
-<p style="font-size:13px;color:#555">Capacity: 0 = Unlimited, 80, 500, 1000 - No Limit. If button not working, use <a href="/create">/create page</a></p>
-<input id="evName" placeholder="Event Name - ex: Movie">
-<input id="evCap" type="number" min="0" placeholder="Capacity 0 to Unlimited - ex: 80 or 0 for Unlimited">
-<input id="evDate" type="date">
-<button type="button" id="createBtn">Create Event</button>
-<p id="evMsg" style="color:green;font-weight:bold"></p>
-<p><a href="/create">Open Separate Create Page - Guaranteed Working</a></p></div>
-<div class="box"><h3>3. Browse Events & Book</h3><select id="evSelect" onchange="onEventChange()"></select><div id="seats">No events yet - Login as Organiser and Create one above</div></div>
-<div class="box"><h3>4. My Bookings</h3><button type="button" onclick="loadMy()">Refresh My Bookings</button><div id="my"></div></div>
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Seat Booking - Snovasys</title>
+<style>
+body{font-family:Arial;background:#f2f2f2;padding:12px;margin:0}
+.card{background:#fff;padding:14px;border-radius:10px;margin-bottom:12px}
+input,button{width:100%;padding:12px;margin:6px 0;border:1px solid #ccc;border-radius:8px;font-size:16px;box-sizing:border-box}
+button{background:#2563eb;color:#fff;border:none;font-weight:bold}
+button:active{opacity:0.8}
+.seat{display:inline-block;width:44px;height:44px;line-height:44px;text-align:center;border:1px solid #999;margin:3px;border-radius:8px;background:#e8f5e9;cursor:pointer}
+.seat.hold{background:#ffe082}
+.seat.booked{background:#ef9a9a}
+#msg{color:green;font-weight:bold;min-height:20px}
+h2{margin:0 0 8px 0}
+</style>
+</head>
+<body>
+<h2>Seat Booking - Snovasys</h2>
+<div id="msg"></div>
+
+<div class="card">
+<h3>Signup / Login</h3>
+<input id="name" placeholder="Name" autocomplete="off">
+<input id="email" placeholder="Email" autocomplete="off">
+<input id="password" type="password" placeholder="Password" autocomplete="off">
+<button id="signupBtn">Signup</button>
+<button id="loginBtn">Login</button>
+<div id="authMsg"></div>
+</div>
+
+<div class="card">
+<h3>Create Event</h3>
+<input id="eventName" placeholder="Event Name - e.g. Movie" autocomplete="off">
+<input id="eventDate" type="date">
+<input id="eventCapacity" type="number" placeholder="Capacity - 0 = Unlimited">
+<button id="createBtn">Create Event</button>
+<div id="createMsg"></div>
+</div>
+
+<div class="card">
+<h3>Events</h3>
+<button id="refreshEventsBtn">Refresh Events</button>
+<div id="eventsList"></div>
+</div>
+
+<div class="card">
+<h3>Seats</h3>
+<div id="seatsBox">Select an event to see seats</div>
+<br>
+<input id="seatNo" type="number" placeholder="Seat No - e.g. 1">
+<button id="holdBtn">Hold Seat</button>
+<button id="bookBtn">Book Seat</button>
+<button id="clearHoldBtn">Clear My Hold</button>
+<button id="clearBookBtn">Clear My Booking</button>
+<div id="seatMsg"></div>
+</div>
+
+<div class="card">
+<h3>My Bookings</h3>
+<button id="myBtn">Refresh My Bookings</button>
+<div id="myList"></div>
+</div>
+
 <script>
-let token=localStorage.getItem('token')||''; let _sel=new Set(); let _cur='';
-async function api(p,m,b){ let opt={method:m,headers:{'Content-Type':'application/json','Authorization':'Bearer '+token}}; if(m!=='GET') opt.body=JSON.stringify(b||{}); const r=await fetch(p,opt); return r.json(); }
-async function auth(type){ let role=document.getElementById('isOrg').checked?'organiser':'user'; const d=await api('/api/auth/'+type,'POST',{name:document.getElementById('name').value,email:document.getElementById('email').value,password:document.getElementById('pass').value,role:role}); document.getElementById('msg').innerText=d.message||d.error; if(d.ok){token=d.token;localStorage.setItem('token',token);showSeats();loadMy();} else alert(d.error); }
-document.getElementById('createBtn').addEventListener('click', async function(){
-  var msg=document.getElementById('evMsg');
-  msg.innerText='Button Clicked - Working...';
-  var nm=document.getElementById('evName').value.trim();
-  var capRaw=document.getElementById('evCap').value;
-  var dt=document.getElementById('evDate').value;
-  if(!nm){ msg.innerText='Type Event Name first'; alert('Type Event Name first'); return; }
-  if(capRaw===''||capRaw===null){ msg.innerText='Type Capacity - 0 for Unlimited or 80'; alert('Type Capacity - 0 for Unlimited or 80'); return; }
-  var cp=Number(capRaw);
-  if(isNaN(cp)||cp<0){ msg.innerText='Capacity must be 0 to Unlimited'; return; }
-  msg.innerText='Creating: '+nm+' - '+(cp===0?'Unlimited':cp)+' seats...';
-  var btn=document.getElementById('createBtn'); btn.innerText='Creating...'; btn.disabled=true;
-  try{
-    var r=await fetch('/api/events',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({name:nm,capacity:cp,date:dt,createdBy:document.getElementById('email').value||'organiser'})});
-    var txt=await r.text(); try{ var d0=JSON.parse(txt); msg.innerText=d0.message||txt; alert(d0.message||txt); }catch(e){ msg.innerText=txt; alert(txt); }
-    try{ var d=JSON.parse(txt); if(d.ok){ _cur=d.id; _sel.clear(); document.getElementById('evName').value=''; document.getElementById('evCap').value=''; showSeats(); loadMy(); } }catch(e){}
-  }catch(e){ msg.innerText='FAILED: '+e.message; alert('FAILED: '+e.message); }
-  btn.innerText='Create Event'; btn.disabled=false;
+let token = localStorage.getItem('token') || '';
+let userEmail = localStorage.getItem('email') || '';
+let selectedEventId = null;
+let idemKey = () => 'key-' + Date.now() + '-' + Math.random().toString(36).slice(2,8);
+const API = '';
+
+function show(id, txt){ document.getElementById(id).innerText = txt; }
+
+document.getElementById('signupBtn').addEventListener('click', async () => {
+  const name = document.getElementById('name').value.trim();
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value.trim();
+  if(!name || !email || !password){ show('authMsg','Fill Name, Email, Password'); return; }
+  const r = await fetch('/api/auth/signup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,password})});
+  const d = await r.json();
+  show('authMsg', d.message || JSON.stringify(d));
 });
-function onEventChange(){ _cur=document.getElementById('evSelect').value; _sel.clear(); showSeats(); }
-async function showSeats(){
-  try{ const d=await api('/api/events','GET'); if(!d.events||!d.events.length){ document.getElementById('seats').innerHTML='No events yet - Login as Organiser and Create one above'; document.getElementById('evSelect').innerHTML='<option value="">No Events - Create One</option>'; return; }
-  let sel=document.getElementById('evSelect'); let keep=_cur||d.events[0].id; sel.innerHTML=d.events.map(e=>`<option value="${e.id}" ${e.id===keep?'selected':''}>${e.name} - ${e.capacity>=100000?'Unlimited':e.capacity+' Seats'}${e.date?' - '+e.date:''}</option>`).join(''); _cur=sel.value||d.events[0].id; let ev=d.events.find(e=>e.id===_cur);
-  let isUnlimited = ev.capacity>=100000;
-  let capLabel = isUnlimited ? 'Unlimited Seats' : ev.capacity+' Seats';
-  let showCap = isUnlimited ? 200 : ev.capacity;
-  let h=`<p><b>Now Viewing: ${ev.name} - ${capLabel}${ev.date?' - '+ev.date:''}</b><br>Created by: ${ev.createdBy}<br>Selected: ${_sel.size} seats - [${[..._sel].join(',')}] - TTL 2 min</p><button type="button" onclick="holdSelected()">Hold Selected (${_sel.size})</button> <button type="button" onclick="bookSelected()">Confirm Booking - Idempotent</button><br><button type="button" onclick="clearMyHold()">Clear My Hold</button> <button type="button" onclick="clearAll()">Clear My Holds</button><br><button type="button" class="redbtn" onclick="clearMyBooking()">Clear My Booking</button> <button type="button" class="redbtn" onclick="clearAllBookings()">Clear My Bookings</button><br><br>`;
-  for(let i=1;i<=showCap;i++){ let cls='free'; if(d.bookings.find(b=>b.eventId==ev.id&&b.seat==i)) cls='booked'; else if(d.holds.find(h=>h.eventId==ev.id&&h.seat==i)) cls='hold'; let s=_sel.has(i)?' sel':''; h+=`<span class="seat ${cls}${s}" onclick="toggleSeat(${i})">${i}</span>`; }
-  h+=`<br><p>🟩 Free 🟧 Hold (2 min) 🔴 Booked | Blue border = Selected ${isUnlimited?'(Showing first 200 of Unlimited)':''}</p>`; document.getElementById('seats').innerHTML=h; }catch(e){ document.getElementById('seats').innerHTML='Error: '+e.message; }
+
+document.getElementById('loginBtn').addEventListener('click', async () => {
+  const email = document.getElementById('email').value.trim();
+  const password = document.getElementById('password').value.trim();
+  if(!email || !password){ show('authMsg','Fill Email, Password'); return; }
+  const r = await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});
+  const d = await r.json();
+  if(d.token){ token=d.token; userEmail=email; localStorage.setItem('token',token); localStorage.setItem('email',email); show('authMsg','Login Success - '+email); }
+  else show('authMsg', d.message || 'Login Failed');
+});
+
+document.getElementById('createBtn').addEventListener('click', async () => {
+  show('createMsg','Button Clicked - Working...');
+  const name = document.getElementById('eventName').value.trim();
+  const date = document.getElementById('eventDate').value;
+  const capVal = document.getElementById('eventCapacity').value;
+  if(!name){ show('createMsg','Enter Event Name'); return; }
+  if(!date){ show('createMsg','Select Date'); return; }
+  if(capVal === ''){ show('createMsg','Enter Capacity - 0 = Unlimited'); return; }
+  const capacity = parseInt(capVal);
+  const headers = {'Content-Type':'application/json'};
+  if(token) headers['Authorization']='Bearer '+token;
+  const r = await fetch('/api/events',{method:'POST',headers,body:JSON.stringify({name,date,capacity,email:userEmail})});
+  const txt = await r.text();
+  try{ const d = JSON.parse(txt); show('createMsg', d.message || 'Event Created: '+d.name+' - '+d.capacity+' Seats - '+d.date+' by '+userEmail); }
+  catch(e){ show('createMsg', txt); }
+  loadEvents();
+});
+
+async function loadEvents(){
+  const r = await fetch('/api/events');
+  const d = await r.json();
+  const list = d.events || d || [];
+  let html = '';
+  list.forEach(e => {
+    const cap = e.capacity >= 100000 ? 'Unlimited' : e.capacity;
+    html += `<div style="border:1px solid #ddd;padding:8px;margin:6px 0;border-radius:8px"><b>${e.name}</b> - ${cap} Seats - ${e.date} by ${e.email||e.createdBy||userEmail}<br><button onclick="selectEvent(${e.id},${e.capacity})">View Seats</button></div>`;
+  });
+  document.getElementById('eventsList').innerHTML = html || 'No events yet';
 }
-function toggleSeat(i){ if(_sel.has(i)) _sel.delete(i); else _sel.add(i); showSeats(); }
-async function holdSelected(){ if(!_sel.size) return alert('Select 1 to 10 seats first'); const d=await api('/api/hold','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
-async function bookSelected(){ if(!_sel.size) return alert('Select seats first'); const key='book-'+_cur+'-'+[..._sel].sort().join('-')+'-'+Date.now(); const r=await fetch('/api/book',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token,'Idempotency-Key':key},body:JSON.stringify({eventId:_cur,seats:[..._sel]})}); const d=await r.json(); alert(d.message||d.error); showSeats(); loadMy(); }
-async function clearMyHold(){ const d=await api('/api/hold/clear','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
-async function clearAll(){ const d=await api('/api/holds/clear-all','POST',{}); alert(d.message); showSeats(); loadMy(); }
-async function clearMyBooking(){ const d=await api('/api/book/clear','POST',{eventId:_cur,seats:[..._sel]}); alert(d.message||d.error); showSeats(); loadMy(); }
-async function clearAllBookings(){ if(!confirm('Clear MY bookings only?')) return; const d=await api('/api/book/clear-all','POST',{}); alert(d.message); showSeats(); loadMy(); }
-async function loadMy(){ try{ const d=await api('/api/my','GET'); if(!d.ok){document.getElementById('my').innerHTML='Login to see My Bookings';return;} let h='<b>My Events Created:</b><br>'+(d.myEvents&&d.myEvents.length?d.myEvents.map(x=>x.name+' - '+(x.capacity>=100000?'Unlimited':x.capacity+' Seats')).join('<br>'):'None - Create one above')+'<br><br><b>My Holds:</b><br>'+(d.holds.length?d.holds.map(x=>'Seat '+x.seat+' - Expires in '+Math.max(0,Math.ceil((x.expiresAt-Date.now())/1000))+'s').join('<br>'):'None')+'<br><br><b>My Bookings:</b><br>'+(d.bookings.length?d.bookings.map(x=>'Seat '+x.seat).join('<br>'):'None'); document.getElementById('my').innerHTML=h; }catch(e){} }
-showSeats(); loadMy();
-</script></body></html>
+window.selectEvent = function(id, capacity){
+  selectedEventId = id;
+  const total = capacity >= 100000 ? 200 : Math.min(capacity, 200);
+  let html = '';
+  for(let i=1;i<=total;i++){ html += `<span class="seat" onclick="pickSeat(${i})">${i}</span>`; }
+  if(capacity >= 100000) html += '<br>Showing first 200 seats - Unlimited';
+  document.getElementById('seatsBox').innerHTML = html;
+}
+window.pickSeat = function(n){ document.getElementById('seatNo').value = n; }
+document.getElementById('refreshEventsBtn').addEventListener('click', loadEvents);
+
+document.getElementById('holdBtn').addEventListener('click', async () => {
+  if(!selectedEventId){ show('seatMsg','Select Event First'); return; }
+  const seat = document.getElementById('seatNo').value;
+  if(!seat){ show('seatMsg','Enter Seat No'); return; }
+  const headers = {'Content-Type':'application/json','Idempotency-Key':idemKey()};
+  if(token) headers['Authorization']='Bearer '+token;
+  const r = await fetch('/api/hold',{method:'POST',headers,body:JSON.stringify({eventId:selectedEventId,seat:parseInt(seat),email:userEmail})});
+  const d = await r.json();
+  show('seatMsg', d.message || JSON.stringify(d));
+});
+
+document.getElementById('bookBtn').addEventListener('click', async () => {
+  if(!selectedEventId){ show('seatMsg','Select Event First'); return; }
+  const seat = document.getElementById('seatNo').value;
+  if(!seat){ show('seatMsg','Enter Seat No'); return; }
+  const headers = {'Content-Type':'application/json','Idempotency-Key':idemKey()};
+  if(token) headers['Authorization']='Bearer '+token;
+  const r = await fetch('/api/book',{method:'POST',headers,body:JSON.stringify({eventId:selectedEventId,seat:parseInt(seat),email:userEmail})});
+  const d = await r.json();
+  show('seatMsg', d.message || JSON.stringify(d));
+});
+
+document.getElementById('clearHoldBtn').addEventListener('click', async () => {
+  const headers = {'Content-Type':'application/json'};
+  if(token) headers['Authorization']='Bearer '+token;
+  const r = await fetch('/api/hold/clear',{method:'POST',headers,body:JSON.stringify({eventId:selectedEventId,email:userEmail})});
+  const d = await r.json(); show('seatMsg', d.message || JSON.stringify(d));
+});
+document.getElementById('clearBookBtn').addEventListener('click', async () => {
+  const headers = {'Content-Type':'application/json'};
+  if(token) headers['Authorization']='Bearer '+token;
+  const r = await fetch('/api/book/clear',{method:'POST',headers,body:JSON.stringify({eventId:selectedEventId,email:userEmail})});
+  const d = await r.json(); show('seatMsg', d.message || JSON.stringify(d));
+});
+
+document.getElementById('myBtn').addEventListener('click', async () => {
+  if(!token){ show('myList','Login to see My Bookings'); return; }
+  const r = await fetch('/api/my',{headers:{'Authorization':'Bearer '+token}});
+  const d = await r.json();
+  let html = '';
+  (d.events||[]).forEach(e=>{ html += `<div>${e.name} - ${e.date}</div>`; });
+  (d.holds||[]).forEach(h=>{ html += `<div>Hold: Event ${h.eventId} Seat ${h.seat} Expires ${h.expiresAt}</div>`; });
+  (d.bookings||[]).forEach(b=>{ html += `<div>Booking: Event ${b.eventId} Seat ${b.seat}</div>`; });
+  document.getElementById('myList').innerHTML = html || 'None';
+});
+
+loadEvents();
+</script>
+</body>
+</html>
